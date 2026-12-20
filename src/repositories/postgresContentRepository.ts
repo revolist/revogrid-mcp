@@ -90,7 +90,7 @@ export class PostgresContentRepository implements ContentRepository {
 
     addCondition('visibility = ?', filters.visibility ?? (filters.surface === 'internal' ? 'internal' : 'public'));
     if (filters.framework) {
-      addCondition('(framework IS NULL OR framework = ?)', filters.framework);
+      addCondition("(framework = ? OR (framework IS NULL AND doc_type NOT IN ('example', 'live-demo')))", filters.framework);
     }
     if (filters.version) {
       addCondition(

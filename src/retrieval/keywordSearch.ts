@@ -24,7 +24,7 @@ export function filterChunks(
       return false;
     }
 
-    if (filters.framework && chunk.framework && chunk.framework !== filters.framework) {
+    if (filters.framework && (chunk.framework || isExampleChunk(chunk)) && chunk.framework !== filters.framework) {
       return false;
     }
 

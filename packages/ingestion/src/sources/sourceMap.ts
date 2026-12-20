@@ -15,6 +15,9 @@ export const REVOGRID_DOC_PATHS = [
 export const REVOGRID_EXAMPLE_PATHS = [
   'docs/demo',
   'packages/react/demo',
+  'packages/svelte/demo',
+  'packages/angular/projects/demo/src',
+  'packages/angular/projects/demo-standalone/src',
   'packages/vue3/demo'
 ] as const;
 

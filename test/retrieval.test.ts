@@ -30,6 +30,25 @@ describe('retrieval filters', () => {
     expect(results.some((result) => result.chunk.requiresPro)).toBe(false);
   });
 
+  it('only serves matching examples while keeping shared guides', async () => {
+    const seed = buildSeedDataset();
+    const base = { ...seed.chunks[0]!, title: 'beforeedit', body: 'beforeedit', framework: undefined };
+    const search = new DefaultRevogridSearchService(new InMemoryContentRepository({
+      ...seed,
+      chunks: [
+        { ...base, id: 'legacy-angular', docType: 'example' },
+        { ...base, id: 'unclassified', docType: 'live-demo' },
+        { ...base, id: 'shared', docType: 'guide' },
+        { ...base, id: 'react', docType: 'example', framework: 'react' }
+      ]
+    }));
+    const options = { limit: 10, framework: 'react' } as const;
+    expect((await search.findExamples('beforeedit', options)).map(m => m.chunk.id)).toEqual(['react']);
+    expect((await search.searchDocs('beforeedit', options)).map(m => m.chunk.id).sort()).toEqual(['react', 'shared']);
+    expect(await search.findExamples('beforeedit', { ...options, framework: 'svelte' })).toEqual([]);
+    expect(await search.findExamples('beforeedit', { limit: 10 })).toHaveLength(3);
+  });
+
   it('applies framework filters', async () => {
     const results = await service.searchDocs('editable grid', {
       framework: 'react',
@@ -100,6 +119,17 @@ describe('retrieval quality', () => {
   beforeAll(async () => {
     dataset = await buildCatalogDataset();
   }, 30000);
+
+  it('respects the selected wrapper for beforeedit across the source catalog', async () => {
+    const search = new DefaultRevogridSearchService(new InMemoryContentRepository(dataset));
+    for (const framework of ['react', 'angular', 'vue', 'svelte', 'vanilla'] as const) {
+      const results = await search.findExamples('beforeedit', { framework, limit: 5 });
+      for (const { chunk } of results) {
+        expect(chunk.framework).toBe(framework);
+        if (framework !== 'angular') expect(chunk.sourcePath).not.toContain('RowTransposeAngular');
+      }
+    }
+  });
 
   it.each([
     ['custom editor react', 'revogrid-docs-guide-react-editor'],
