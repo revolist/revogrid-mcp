@@ -49,6 +49,15 @@ describe('retrieval filters', () => {
     expect(await search.findExamples('beforeedit', { limit: 10 })).toHaveLength(3);
   });
 
+  it('requires topic evidence before boosting framework examples', async () => {
+    const seed = buildSeedDataset();
+    const search = new DefaultRevogridSearchService(new InMemoryContentRepository({
+      ...seed,
+      chunks: [{ ...seed.chunks[0]!, title: 'React demo', body: 'A chart', symbols: ['Chart'], framework: 'react', docType: 'example' }]
+    }));
+    expect(await search.findExamples('react beforeedit demo', { framework: 'react', limit: 3 })).toEqual([]);
+  });
+
   it('applies framework filters', async () => {
     const results = await service.searchDocs('editable grid', {
       framework: 'react',
