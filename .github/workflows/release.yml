@@ -13,38 +13,45 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Publish MCP Registry and VS Code Marketplace
+  version:
+    name: Resolve release version
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        shell: bash
+        env:
+          DISPATCH_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            version="$DISPATCH_VERSION"
+          else
+            version="${GITHUB_REF_NAME#v}"
+          fi
 
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo '::error::Release version must use MAJOR.MINOR.PATCH without a v prefix.'
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  marketplace:
+    name: Publish VS Code Marketplace
+    needs: version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@v5
-
-      - name: Resolve release version
-        id: version
-        shell: bash
-        run: |
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            VERSION="${{ inputs.version }}"
-          else
-            VERSION="${GITHUB_REF_NAME#v}"
-          fi
-
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
-      - name: Apply release version
-        run: |
-          npm version "${{ steps.version.outputs.version }}" --no-git-tag-version
-          jq --arg version "${{ steps.version.outputs.version }}" '.version = $version' server.json > server.tmp.json
-          mv server.tmp.json server.json
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -55,6 +62,11 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      - name: Apply release version
+        env:
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
+        run: npm version "$RELEASE_VERSION" --no-git-tag-version --allow-same-version
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -62,13 +74,29 @@ jobs:
         run: pnpm build
 
       - name: Publish VS Code extension
-        run: pnpm exec vsce publish --no-dependencies --skip-duplicate
+        run: pnpm dlx @vscode/vsce@4.1.1 publish --oidc --no-dependencies --skip-duplicate
+
+  registry:
+    name: Publish MCP Registry
+    needs: version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Apply release version
         env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          jq --arg version "$RELEASE_VERSION" '.version = $version' server.json > server.tmp.json
+          mv server.tmp.json server.json
 
       - name: Install mcp-publisher
         run: |
-          curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz mcp-publisher
+          curl --fail --silent --show-error --location "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz mcp-publisher
 
       - name: Authenticate to MCP Registry
         run: ./mcp-publisher login github-oidc
