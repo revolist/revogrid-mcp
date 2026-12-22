@@ -265,6 +265,11 @@ describe.sequential('buildCatalogDataset', () => {
       ),
       writeFixtureFile(
         revogridProRoot,
+        'examples/components/src/components/row-transpose/RowTransposeAngular.ts',
+        "import { RevoGrid } from '@revolist/angular-datagrid'; export const event = 'beforeedit';",
+      ),
+      writeFixtureFile(
+        revogridProRoot,
         'examples/components/src/components/pivot/Pivot.tsx',
         [
           'import { PivotPlugin } from "@revolist/revogrid-pro";',
@@ -484,6 +489,8 @@ describe.sequential('buildCatalogDataset', () => {
       (chunk) => chunk.sourcePath === 'revogrid/docs/guide/parts/framework.md',
     );
 
+    expect(dataset.chunks.find((chunk) => chunk.sourcePath?.endsWith('/RowTransposeAngular.ts')))
+      .toMatchObject({ framework: 'angular' });
     expect(angularExamples).toMatchObject({
       title: 'Angular Examples',
       framework: 'angular'

@@ -24,7 +24,7 @@ export function filterChunks(
       return false;
     }
 
-    if (filters.framework && chunk.framework && chunk.framework !== filters.framework) {
+    if (filters.framework && (chunk.framework || isExampleChunk(chunk)) && chunk.framework !== filters.framework) {
       return false;
     }
 
@@ -61,6 +61,11 @@ export function keywordSearch(
   const scopedChunks = filterChunks(chunks, filters);
   const analysis = analyzeQuery(query, searchIntent);
 
+  // Framework, authority and demo metadata alone cannot establish topic relevance.
+  const topics = analysis.tokens.filter(
+    token => token !== analysis.requestedFramework && !['example', 'examples', 'demo', 'demos'].includes(token),
+  );
+
   return scopedChunks
     .map((chunk) => {
       const title = normalizeForSearch(chunk.title);
@@ -71,6 +76,11 @@ export function keywordSearch(
       const haystack = normalizeForSearch(
         `${chunk.title} ${chunk.summary ?? ''} ${chunk.body} ${chunk.symbols.join(' ')}`,
       );
+
+      if (searchIntent === 'examples' && topics.length &&
+          !topics.some(token => haystack.includes(token) || sourcePath.includes(token))) {
+        return { chunk, score: 0, whyMatched: '' };
+      }
 
       let score = 0;
       const reasons = new Set<string>();

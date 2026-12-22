@@ -169,7 +169,7 @@ async function normalizeSourceFile(
     humanizePath(source.relativePath);
   const docType = detectDocType(source.category, source.relativePath, extension);
   const title = cleanTitle(rawTitle, source, docType);
-  const framework = detectFramework(source.relativePath, title);
+  const framework = detectFramework(source.relativePath, title, source.category === 'examples' ? body : '');
   const packageMetadata = resolvePackageMetadata(source, title, packageCatalog);
   const visibility = resolveVisibility(source, packageCatalog);
   const detectedSurface = detectSurface(source, title, resolvedContent);
@@ -1181,7 +1181,15 @@ function cleanTitle(
   return title;
 }
 
-function detectFramework(relativePath: string, title: string): DocumentChunk['framework'] {
+function detectFramework(relativePath: string, title: string, example: string): DocumentChunk['framework'] {
+  // A wrapper import is stronger evidence than a filename or the shared Core loader.
+  const wrapper = example.match(/\bfrom\s*['"]@revolist\/(react|angular|vue3|svelte)-datagrid['"]/);
+  switch (wrapper?.[1]) {
+    case 'vue3': return 'vue';
+    case 'angular': return 'angular';
+    case 'react': return 'react';
+    case 'svelte': return 'svelte';
+  }
   const normalizedPath = relativePath.replace(/\\/g, '/').toLowerCase();
   const value = `${normalizedPath} ${title}`.toLowerCase();
 
@@ -1196,6 +1204,9 @@ function detectFramework(relativePath: string, title: string): DocumentChunk['fr
   }
   if (hasFrameworkSignal(value, normalizedPath, 'svelte')) {
     return 'svelte';
+  }
+  if (/\bfrom\s*['"]@revolist\/revogrid\/loader['"]/.test(example)) {
+    return 'vanilla';
   }
   if (normalizedPath.includes('/js/') || normalizedPath.includes('/jsx/') || value.includes('javascript') || value.includes('standalone')) {
     return 'vanilla';
