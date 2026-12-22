@@ -10,6 +10,14 @@ on:
         description: 'Release version without v prefix, for example 0.1.2'
         required: true
         type: string
+      destination:
+        description: 'Publishing destination'
+        type: choice
+        default: all
+        options:
+          - all
+          - marketplace
+          - registry
 
 permissions:
   contents: read
@@ -43,6 +51,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   marketplace:
+    if: ${{ inputs.destination != 'registry' }}
     name: Publish VS Code Marketplace
     needs: version
     runs-on: ubuntu-latest
@@ -77,6 +86,7 @@ jobs:
         run: pnpm dlx @vscode/vsce@4.1.1 publish --oidc --no-dependencies --skip-duplicate
 
   registry:
+    if: ${{ inputs.destination != 'marketplace' }}
     name: Publish MCP Registry
     needs: version
     runs-on: ubuntu-latest
@@ -102,4 +112,4 @@ jobs:
         run: ./mcp-publisher login github-oidc
 
       - name: Publish MCP Registry manifest
-        run: ./mcp-publisher publish --skip-existing server.json
+        run: ./mcp-publisher publish server.json
