@@ -233,6 +233,8 @@ function declarationName(node: ts.Statement): {
   return null;
 }
 
+const signaturePrinter = ts.createPrinter({ removeComments: true });
+
 function named(node: ts.Node, name: string, kind: SymbolKind) {
   const members: readonly (ts.TypeElement | ts.ClassElement)[] =
     ts.isClassDeclaration(node) || ts.isInterfaceDeclaration(node)
@@ -250,7 +252,9 @@ function named(node: ts.Node, name: string, kind: SymbolKind) {
   return {
     name,
     kind,
-    signature: compactSignature(node.getText().split('{')[0] ?? node.getText()),
+    signature: compactSignature(ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)
+      ? signaturePrinter.printNode(ts.EmitHint.Unspecified, node, node.getSourceFile())
+      : node.getText().split('{')[0] ?? node.getText()),
     ...(configurationKeys.length > 0 ? { configurationKeys } : {}),
     ...(methods.length > 0 ? { methods } : {}),
     ...(propertyNames.some((value) => /(?:event|before|after|change)/i.test(value))

@@ -183,7 +183,7 @@ export class DefaultDeveloperCopilotService implements DeveloperCopilotService {
         version: input.targetVersions?.[packageName] ?? plannedCapabilities.find((item) => item.packageName === packageName)?.packageVersion,
         requiresPro: plannedCapabilities.some((item) => item.packageName === packageName && item.requiresPro)
       })),
-      imports: plannedCapabilities.map((item) => ({
+      imports: plannedCapabilities.filter(isImportable).map((item) => ({
         packageName: item.packageName,
         symbol: item.name,
         importPath: item.exportPath ?? item.packageName
@@ -223,10 +223,11 @@ export class DefaultDeveloperCopilotService implements DeveloperCopilotService {
       for (const symbol of imported.symbols) {
         const normalizedSymbol = normalizeText(symbol);
         const matches = index.capabilitiesByPackageAndName.get(
-          packageSymbolKey(imported.packageName, normalizedSymbol),
+          packageSymbolKey(imported.packageName, symbol),
         ) ?? [];
         if (matches.length === 0) {
           const owners = (index.capabilitiesByLookup.get(normalizedSymbol) ?? [])
+            .filter(item => isImportable(item) && item.name === symbol)
             .filter((item) => item.visibility === 'public')
             .map((item) => item.packageName);
           diagnostics.push(diagnostic(
@@ -344,12 +345,15 @@ export class DefaultDeveloperCopilotService implements DeveloperCopilotService {
     options: { packageName?: string | undefined; framework?: Framework | undefined; version?: string | undefined; includeInternal?: boolean | undefined },
     index: CatalogIndex,
   ): CapabilityRecord[] {
-    return (index.capabilitiesByLookup.get(normalizeText(query)) ?? [])
+    const matches = (index.capabilitiesByLookup.get(normalizeText(query)) ?? [])
       .filter((item) => options.includeInternal || item.visibility === 'public')
       .filter((item) => !options.packageName || item.packageName === options.packageName)
       .filter((item) => !options.framework || item.frameworks.includes(options.framework))
       .filter((item) => !options.version || item.packageVersion === options.version)
       .sort(compareCapabilities);
+    // DOM events can share a normalized key with a type (beforeedit / BeforeEdit).
+    const exact = matches.filter(item => item.name === query);
+    return exact.length ? exact : matches;
   }
 
   private async getInternalCandidates(
@@ -378,10 +382,10 @@ function buildCatalogIndex(
     for (const lookup of unique([capability.id, capability.name, ...capability.aliases]).map(normalizeText)) {
       appendMapValue(capabilitiesByLookup, lookup, capability);
     }
-    if (capability.visibility === 'public') {
+    if (capability.visibility === 'public' && isImportable(capability)) {
       appendMapValue(
         capabilitiesByPackageAndName,
-        packageSymbolKey(capability.packageName, normalizeText(capability.name)),
+        packageSymbolKey(capability.packageName, capability.name),
         capability,
       );
     }
@@ -412,8 +416,8 @@ function snapshotKey(snapshot: CatalogSnapshot | null): string {
   return `${snapshot.schemaVersion}:${snapshot.generatedAt}:${JSON.stringify(snapshot.sourceRevisions)}`;
 }
 
-function packageSymbolKey(packageName: string, normalizedName: string): string {
-  return `${packageName}\u0000${normalizedName}`;
+function packageSymbolKey(packageName: string, symbol: string): string {
+  return `${packageName}\u0000${symbol}`;
 }
 
 function splitQualifiedName(query: string): { packageName?: string; name: string } {
@@ -458,7 +462,7 @@ function selectImplementationCapability(
 
   const product = normalizeText(selected.product);
   const packageExports = index.publicCapabilities.filter((item) =>
-    item.packageName === selected.packageName && !item.id.startsWith('package:'),
+    item.packageName === selected.packageName && isImportable(item) && !item.id.startsWith('package:'),
   );
   return packageExports.find((item) =>
     unique([item.name, ...item.aliases]).some((name) => normalizeText(name) === `${product} plugin`),
@@ -489,8 +493,12 @@ function compareCapabilities(left: CapabilityRecord, right: CapabilityRecord): n
   return left.packageName.localeCompare(right.packageName) || left.name.localeCompare(right.name);
 }
 
+function isImportable(item: CapabilityRecord): boolean {
+  return !item.id.startsWith('dom:');
+}
+
 function orderCapabilities(capabilities: CapabilityRecord[]): string[] {
-  return [...capabilities]
+  return capabilities.filter(isImportable)
     .sort((left, right) => left.dependencies.length - right.dependencies.length || compareCapabilities(left, right))
     .map((item) => item.id);
 }

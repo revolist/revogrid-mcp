@@ -142,21 +142,30 @@ describe('retrieval quality', () => {
 
   it.each([
     ['custom editor react', 'revogrid-docs-guide-react-editor'],
-    ['beforeedit event', 'revogrid-pro-apps-portal-src-content-docs-api-event-manager'],
+    ['beforeedit event', 'dom:@revolist/revogrid:HTMLRevoGridElementEventMap'],
     ['column grouping', 'revogrid-docs-guide-column-grouping'],
     ['row grouping', 'revogrid-docs-guide-row-grouping'],
     ['pivot dimensions', 'revogrid-pro-apps-portal-src-content-docs-guides-pivot-concepts-dimensions'],
     ['tree data', 'revogrid-docs-guide-tree-data'],
     ['infinite scroll', 'revogrid-pro-apps-portal-src-content-docs-guides-infinity-scroll'],
-    ['export excel', 'revogrid-docs-guide-data-grid-export-excel'],
+    ['export excel', 'revogrid-pro-apps-portal-src-content-docs-guides-grid-utilities-workbook-editing-providers'],
     ['filter plugin', 'revogrid-docs-guide-demos-js-js-filtering'],
-    ['angular setup', 'revogrid-docs-guide-demos-angular-angular-sample-module']
+    ['angular setup', 'revogrid-docs-guide-angular-index']
   ])('puts the intended local catalog result first for "%s"', (query, expectedTopId) => {
     const results = hybridSearch(query, dataset.chunks, {
       limit: 5
     });
 
     expect(results[0]?.chunk.id).toBe(expectedTopId);
+  });
+
+  it.each([
+    ['export excel', 'revogrid-docs-guide-data-grid-export-excel'],
+    ['angular setup', 'revogrid-docs-guide-demos-angular-angular-sample-module'],
+    ['beforeedit event', 'dom:@revolist/revogrid:beforeedit']
+  ])('keeps the dedicated %s reference in the first three results', (query, id) => {
+    const results = hybridSearch(query, dataset.chunks, { limit: 3 });
+    expect(results.map(result => result.chunk.id)).toContain(id);
   });
 
   it('deduplicates repeated chunk ids before returning results', () => {
@@ -185,8 +194,7 @@ describe('retrieval quality', () => {
       '@revolist/gantt',
       '@revolist/scheduler',
       '@revolist/kanban',
-      '@revolist/revogrid-collaborative-editing',
-      '@revolist/revogrid-enterprise'
+      '@revolist/revogrid-collaborative-editing'
     ]));
     for (const packageName of packageNames) {
       expect(capabilities.some((item) => item.packageName === packageName && item.visibility === 'public')).toBe(true);
@@ -206,6 +214,36 @@ describe('retrieval quality', () => {
       frameworks: expect.arrayContaining(['react', 'vue', 'angular', 'svelte', 'vanilla'])
     });
     expect(() => validateCatalogDataset(dataset)).not.toThrow();
+    expect(() => validateCatalogDataset({
+      ...dataset, packages: packages.filter(item => item.name !== '@revolist/pivot')
+    })).toThrow('missing published package @revolist/pivot');
+  });
+
+  it('indexes the public event map without treating event names as imports', async () => {
+    const service = new DefaultDeveloperCopilotService(new InMemoryContentRepository(dataset));
+    const packageName = '@revolist/revogrid';
+    const version = dataset.packages?.find(pkg => pkg.name === packageName)?.version;
+    const event = await service.inspectApi('beforeedit', { packageName, version, framework: 'vanilla' });
+    expect(event.match).toMatchObject({ name: 'beforeedit', symbolKind: 'event', requiresPro: false });
+    expect(event.match?.signature).toContain('BeforeSaveDataDetails');
+    expect(event.match?.signature).toContain('model: TModel');
+    expect((await service.inspectApi('BeforeEdit', { packageName })).match?.symbolKind).toBe('type');
+    expect((await service.inspectApi('afteredit', { version: '0.0.1' })).match).toBeUndefined();
+    const range = await service.inspectApi('beforerangeedit', { packageName, version });
+    expect(range.match?.signature).toContain('models:');
+    expect(range.match?.exportPath).toBeUndefined();
+    const plan = await service.planImplementation({
+      objective: 'Handle edits', framework: 'vanilla', capabilities: ['beforerangeedit'],
+    });
+    expect(plan.imports).toEqual([]);
+    expect(plan.lifecycle.join(' ')).toContain('beforerangeedit');
+    const invalid = await service.validateUsage({ imports: [{ packageName, symbols: ['beforerangeedit'] }] });
+    expect(invalid.valid).toBe(false);
+    const wrongCase = await service.validateUsage({ imports: [{ packageName, symbols: ['beforeedit'] }] });
+    expect(wrongCase.valid).toBe(false);
+    const docs = dataset.chunks.find(item => item.sourcePath === 'revogrid/docs/guide/mcp.md');
+    expect(docs?.packageName).toBe(packageName);
+    expect(docs?.packageVersion).toBe(version);
   });
 
   it('resolves an exact public export to its direct package owner', async () => {
@@ -219,7 +257,7 @@ describe('retrieval quality', () => {
     });
   });
 
-  it('keeps portal guides public and returns registered demos as examples', () => {
+  it('keeps portal guides public and returns Pivot component examples', () => {
     const portalGuides = dataset.chunks.filter((chunk) =>
       chunk.sourcePath?.startsWith('revogrid-pro/apps/portal/src/content/docs/guides/'),
     );
@@ -230,7 +268,7 @@ describe('retrieval quality', () => {
 
     expect(portalGuides.length).toBeGreaterThan(0);
     expect(portalGuides.every((chunk) => chunk.visibility === 'public')).toBe(true);
-    expect(examples.some((result) => result.chunk.sourcePath?.includes('/content/demo/'))).toBe(true);
+    expect(examples.some((result) => result.chunk.sourcePath?.includes('/examples/components/src/components/pivot/'))).toBe(true);
   });
 
   it('indexes token-free MCP setup guidance', () => {

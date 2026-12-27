@@ -114,19 +114,26 @@ export class PostgresContentRepository implements ContentRepository {
     if (filters.symbolKind) addCondition('symbol_kind = ?', filters.symbolKind);
 
     values.push(Math.max(1, limit));
-    const result = await this.pool.query<ChunkRow>(
-      `SELECT *
+    const statement = `SELECT *
        FROM ${this.safeTableName}
        WHERE ${conditions.join(' AND ')}
        ORDER BY ts_rank_cd(
          search_vector,
          websearch_to_tsquery('english', $1)
        ) DESC, authority DESC, id
-       LIMIT $${values.length}`,
-      values,
-    );
+       LIMIT $${values.length}`;
+    const result = await this.pool.query<ChunkRow>(statement, values);
+    if (result.rows.length) return result.rows.map(mapChunkRow);
 
-    return result.rows.map(mapChunkRow);
+    // websearch requires every word by default. For long natural-language
+    // prompts, widen candidate recall only after a miss. Keep explicit search
+    // operators, scope, version and visibility constraints intact.
+    if (/"|(?:^|\s)-|\bor\b/i.test(query)) return [];
+    const words = [...new Set(query.toLowerCase().match(/[a-z][a-z0-9_]+/g) ?? [])]
+      .filter(word => !['core', 'revogrid', 'grid'].includes(word)).slice(0, 24);
+    if (words.length < 2) return [];
+    const fallback = await this.pool.query<ChunkRow>(statement, [words.join(' OR '), ...values.slice(1)]);
+    return fallback.rows.map(mapChunkRow);
   }
 
   public async getVersions(): Promise<VersionRecord[]> {

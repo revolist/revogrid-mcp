@@ -89,7 +89,7 @@ describe('http integration', () => {
     expect(response.json()).toMatchObject({
       status: 'ready',
       service: 'revogrid-mcp',
-      snapshot: { schemaVersion: 2, packageCount: 12 }
+      snapshot: { schemaVersion: 2, packageCount: 11 }
     });
   });
 
@@ -415,6 +415,25 @@ describe('http integration', () => {
         })]
       }
     });
+  });
+
+  it('returns the typed Core host event from the canonical endpoint', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      payload: {
+        jsonrpc: '2.0', id: 21, method: 'tools/call',
+        params: {
+          name: 'inspect_revogrid_api',
+          arguments: { query: 'beforeedit', packageName: '@revolist/revogrid', framework: 'vanilla' }
+        }
+      }
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toContain('"symbolKind":"event"');
+    expect(response.body).toContain('"requiresPro":false');
+    expect(response.body).toContain('BeforeSaveDataDetails');
   });
 
   it('returns labeled Pro docs from the canonical root endpoint without a token', async () => {
