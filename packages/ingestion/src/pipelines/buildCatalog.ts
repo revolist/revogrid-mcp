@@ -13,6 +13,7 @@ import type {
 import { SeedDatasetSchema } from '@revogrid-mcp/content-model';
 import { normalizeText, sha256, tokenize, unique } from '@revogrid-mcp/shared';
 
+import { gridEvents } from './gridEvents.js';
 import { stripHtml } from '../parsers/html.js';
 import {
   extractCodeBlocks,
@@ -79,6 +80,15 @@ export async function buildCatalogDataset(): Promise<SeedDataset> {
     .sort((left, right) => left.chunk.id.localeCompare(right.chunk.id));
   const chunks = normalizedDocuments.map((document) => document.chunk);
   const capabilities = deriveCapabilities(chunks, packageCatalog);
+  const core = packageCatalog.packages.find(item => item.name === '@revolist/revogrid');
+  const declarations = normalizedDocuments.find(item =>
+    item.source.repository === 'revogrid' && item.source.relativePath === 'src/components.d.ts',
+  );
+  if (core && declarations) {
+    const dom = gridEvents(declarations.resolvedContent, core, packageCatalog.exports);
+    chunks.push(...dom.chunks);
+    capabilities.push(...dom.capabilities);
+  }
   const canonicalPluginFeatures = deriveCanonicalPluginFeatures(chunks);
   const capabilityFeatures = deriveFeatureRecordsFromCapabilities(capabilities);
   const explicitFeatures = extractFeatureArtifacts(normalizedDocuments);
@@ -102,6 +112,8 @@ export async function buildCatalogDataset(): Promise<SeedDataset> {
   });
 }
 
+// Older checkouts may also publish the enterprise umbrella. The individual
+// products below remain required after the umbrella was retired.
 const REQUIRED_PUBLISHED_PACKAGES = [
   '@revolist/revogrid',
   '@revolist/revogrid-pro',
@@ -109,8 +121,7 @@ const REQUIRED_PUBLISHED_PACKAGES = [
   '@revolist/gantt',
   '@revolist/scheduler',
   '@revolist/kanban',
-  '@revolist/revogrid-collaborative-editing',
-  '@revolist/revogrid-enterprise'
+  '@revolist/revogrid-collaborative-editing'
 ] as const;
 
 export function validateCatalogDataset(dataset: SeedDataset): void {
@@ -127,7 +138,7 @@ export function validateCatalogDataset(dataset: SeedDataset): void {
       errors.push(`package ${packageRecord.name} has no public capabilities`);
     }
   }
-  const representedExports = (dataset.capabilities ?? []).filter((item) => !item.id.startsWith('package:'));
+  const representedExports = (dataset.capabilities ?? []).filter((item) => !item.id.startsWith('package:') && !item.id.startsWith('dom:'));
   if (dataset.snapshot && representedExports.length < dataset.snapshot.publicExportCount) {
     errors.push(`only ${representedExports.length} of ${dataset.snapshot.publicExportCount} public exports are represented`);
   }
@@ -676,7 +687,7 @@ function deriveFeatureRecordsFromCapabilities(capabilities: CapabilityRecord[]):
     requiresPro: capability.requiresPro,
     stability: capability.stability,
     supportedFrameworks: capability.frameworks,
-    notes: [`Public export from ${capability.packageName}@${capability.packageVersion}.`],
+    notes: [capability.id.startsWith('dom:') ? `Public DOM API of ${capability.packageName}.` : `Public export from ${capability.packageName}@${capability.packageVersion}.`],
     relatedChunkIds: capability.evidence.map((item) => item.chunkId),
     relatedExampleIds: capability.relatedExampleIds,
     fallbackApproach: capability.requiresPro
@@ -911,11 +922,14 @@ function resolvePackageMetadata(
 } {
   const pathValue = source.relativePath.replace(/\\/g, '/');
   const publicExport = packageCatalog.exports.find((candidate) =>
-    candidate.sourcePath === pathValue,
+    candidate.sourcePath === pathValue &&
+      (source.repository === 'revogrid') === (packageCatalog.packages.find(pkg => pkg.name === candidate.packageName)?.product === 'core'),
   );
   const inferredProduct = inferProduct(pathValue, title, source.repository);
   const packageRecord = packageCatalog.packages.find((candidate) =>
-    candidate.name === publicExport?.packageName || candidate.product === inferredProduct,
+    candidate.name === publicExport?.packageName,
+  ) ?? packageCatalog.packages.find((candidate) =>
+    candidate.product === inferredProduct && !candidate.framework,
   ) ?? packageCatalog.packages.find((candidate) => candidate.product === (source.repository === 'revogrid' ? 'core' : 'pro'));
 
   return {

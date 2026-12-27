@@ -27,6 +27,20 @@ the app logs for `reindex_hook_completed` or `reindex_hook_failed`. A request ma
 while a reindex is already active returns `409 Conflict`; callers should not retry
 until the current job finishes.
 
+After a release, compare `GET /stats` before and after the job. Verify that
+`reindex.status` is `succeeded`, the catalog generation time advanced and the
+source revisions match the intended checkouts. A healthy server can still be
+serving the previous snapshot after failed coverage validation. Verify the
+Core package manifest version in the checkout, since a tag can precede its
+version bump. Call `inspect_revogrid_api` with `query: "afteredit"`,
+`packageName: "@revolist/revogrid"` and the released version. Expect a public
+event with that exact version. Also confirm that `PivotPlugin` resolves to
+`@revolist/pivot` with `requiresPro: true`.
+
+Current sources publish the individual products without the legacy enterprise
+umbrella. Keep their coverage checks enabled. Refreshing sources replaces the
+configured Git checkout directories, so use dedicated catalog clones.
+
 Examples:
 
 ```bash
