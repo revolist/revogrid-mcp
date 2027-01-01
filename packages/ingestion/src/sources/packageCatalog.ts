@@ -3,7 +3,29 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-import ts from 'typescript';
+import {
+  getJSDocTags,
+  isClassDeclaration,
+  isEnumDeclaration,
+  isExportDeclaration,
+  isFunctionDeclaration,
+  isIdentifier,
+  isInterfaceDeclaration,
+  isMethodDeclaration,
+  isMethodSignatureDeclaration,
+  isNamedExports,
+  isPropertyDeclaration,
+  isPropertySignatureDeclaration,
+  isStringLiteral,
+  isTypeAliasDeclaration,
+  isVariableStatement,
+  SyntaxKind,
+  type ClassElement,
+  type Node,
+  type Statement,
+  type TypeElement,
+} from 'typescript-native/ast';
+import { API } from 'typescript-native/sync';
 
 import type {
   Framework,
@@ -70,6 +92,7 @@ const DEFINITIONS: PackageDefinition[] = [
 export async function buildPublishedPackageCatalog(
   roots: Record<SourceRepository, SourceRoot>,
 ): Promise<PublishedPackageCatalog> {
+  using compiler = new API();
   const packages: PackageRecord[] = [];
   const exports: PublicExport[] = [];
   const publicSourcePaths = new Set<string>();
@@ -95,7 +118,7 @@ export async function buildPublishedPackageCatalog(
       continue;
     }
     const relativeEntrypoint = path.relative(root.rootPath, entrypointPath).replace(/\\/g, '/');
-    const discovered = await collectExports(entrypointPath, root.rootPath, manifest.name);
+    const discovered = await collectExports(compiler, entrypointPath, root.rootPath, manifest.name);
     discovered.sourcePaths.forEach((sourcePath) => publicSourcePaths.add(`${definition.repository}:${sourcePath}`));
     exports.push(...discovered.exports);
     packages.push({
@@ -141,6 +164,7 @@ async function resolveRevision(rootPath: string): Promise<string | undefined> {
 }
 
 async function collectExports(
+  compiler: API,
   entrypointPath: string,
   repositoryRoot: string,
   packageName: string,
@@ -158,17 +182,18 @@ async function collectExports(
     const sourcePath = path.relative(repositoryRoot, resolvedFile).replace(/\\/g, '/');
     sourcePaths.add(sourcePath);
     const content = await readFile(resolvedFile, 'utf8');
-    const sourceFile = ts.createSourceFile(resolvedFile, content, ts.ScriptTarget.Latest, true);
+    using lease = compiler.createSourceFile(resolvedFile, content);
+    const { sourceFile } = lease;
 
     for (const statement of sourceFile.statements) {
-      if (ts.isExportDeclaration(statement)) {
-        const moduleName = statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)
+      if (isExportDeclaration(statement)) {
+        const moduleName = statement.moduleSpecifier && isStringLiteral(statement.moduleSpecifier)
           ? statement.moduleSpecifier.text
           : undefined;
         if (moduleName?.startsWith('.')) {
           await visit(path.resolve(path.dirname(resolvedFile), moduleName));
         }
-        if (statement.exportClause && ts.isNamedExports(statement.exportClause)) {
+        if (statement.exportClause && isNamedExports(statement.exportClause)) {
           for (const element of statement.exportClause.elements) {
             found.push(exportRecord(element.name.text, packageName, sourcePath, 'unknown'));
           }
@@ -178,7 +203,7 @@ async function collectExports(
       if (!hasExportModifier(statement)) {
         continue;
       }
-      const named = declarationName(statement);
+      const named = declarationName(compiler, statement);
       if (named) {
         found.push(exportRecord(
           named.name,
@@ -192,9 +217,9 @@ async function collectExports(
           named.deprecated,
         ));
       }
-      if (ts.isVariableStatement(statement)) {
+      if (isVariableStatement(statement)) {
         for (const declaration of statement.declarationList.declarations) {
-          if (ts.isIdentifier(declaration.name)) {
+          if (isIdentifier(declaration.name)) {
             found.push(exportRecord(
               declaration.name.text,
               packageName,
@@ -216,7 +241,7 @@ async function collectExports(
   return { exports: found, sourcePaths };
 }
 
-function declarationName(node: ts.Statement): {
+function declarationName(compiler: API, node: Statement): {
   name: string;
   kind: SymbolKind;
   signature?: string;
@@ -225,35 +250,33 @@ function declarationName(node: ts.Statement): {
   events?: string[];
   deprecated?: boolean;
 } | null {
-  if (ts.isClassDeclaration(node) && node.name) return named(node, node.name.text, 'class');
-  if (ts.isFunctionDeclaration(node) && node.name) return named(node, node.name.text, 'function');
-  if (ts.isInterfaceDeclaration(node)) return named(node, node.name.text, 'interface');
-  if (ts.isTypeAliasDeclaration(node)) return named(node, node.name.text, 'type');
-  if (ts.isEnumDeclaration(node)) return named(node, node.name.text, 'enum');
+  if (isClassDeclaration(node) && node.name) return named(compiler, node, node.name.text, 'class');
+  if (isFunctionDeclaration(node) && node.name) return named(compiler, node, node.name.text, 'function');
+  if (isInterfaceDeclaration(node)) return named(compiler, node, node.name.text, 'interface');
+  if (isTypeAliasDeclaration(node)) return named(compiler, node, node.name.text, 'type');
+  if (isEnumDeclaration(node)) return named(compiler, node, node.name.text, 'enum');
   return null;
 }
 
-const signaturePrinter = ts.createPrinter({ removeComments: true });
-
-function named(node: ts.Node, name: string, kind: SymbolKind) {
-  const members: readonly (ts.TypeElement | ts.ClassElement)[] =
-    ts.isClassDeclaration(node) || ts.isInterfaceDeclaration(node)
+function named(compiler: API, node: Node, name: string, kind: SymbolKind) {
+  const members: readonly (TypeElement | ClassElement)[] =
+    isClassDeclaration(node) || isInterfaceDeclaration(node)
       ? node.members
       : [];
   const propertyNames = members
-    .filter((member) => ts.isPropertySignature(member) || ts.isPropertyDeclaration(member))
+    .filter((member) => isPropertySignatureDeclaration(member) || isPropertyDeclaration(member))
     .map((member) => member.name?.getText())
     .filter((value): value is string => Boolean(value));
   const methods = members
-    .filter((member) => ts.isMethodSignature(member) || ts.isMethodDeclaration(member))
+    .filter((member) => isMethodSignatureDeclaration(member) || isMethodDeclaration(member))
     .map((member) => member.name?.getText())
     .filter((value): value is string => Boolean(value));
   const configurationKeys = /(?:config|options|props)$/i.test(name) ? propertyNames : [];
   return {
     name,
     kind,
-    signature: compactSignature(ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)
-      ? signaturePrinter.printNode(ts.EmitHint.Unspecified, node, node.getSourceFile())
+    signature: compactSignature(isInterfaceDeclaration(node) || isTypeAliasDeclaration(node)
+      ? compiler.printer.printNode(node)
       : node.getText().split('{')[0] ?? node.getText()),
     ...(configurationKeys.length > 0 ? { configurationKeys } : {}),
     ...(methods.length > 0 ? { methods } : {}),
@@ -264,12 +287,12 @@ function named(node: ts.Node, name: string, kind: SymbolKind) {
   };
 }
 
-function isDeprecated(node: ts.Node): boolean {
-  return ts.getJSDocTags(node).some((tag) => tag.tagName.text === 'deprecated');
+function isDeprecated(node: Node): boolean {
+  return getJSDocTags(node).some((tag) => tag.tagName.text === 'deprecated');
 }
 
-function hasExportModifier(node: ts.Node): boolean {
-  return Boolean(ts.getModifiers(node as ts.HasModifiers)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword));
+function hasExportModifier(node: Node): boolean {
+  return node.getModifiers()?.some((modifier) => modifier.kind === SyntaxKind.ExportKeyword) ?? false;
 }
 
 function exportRecord(
