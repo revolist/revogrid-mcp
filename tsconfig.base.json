@@ -4,6 +4,7 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "lib": ["ES2022"],
+    "types": ["node"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
@@ -17,14 +18,13 @@
     "declarationMap": true,
     "sourceMap": true,
     "skipLibCheck": true,
-    "baseUrl": ".",
     "paths": {
-      "@revogrid-mcp/content-model": ["packages/content-model/src/index.ts"],
-      "@revogrid-mcp/content-model/*": ["packages/content-model/src/*"],
-      "@revogrid-mcp/ingestion": ["packages/ingestion/src/index.ts"],
-      "@revogrid-mcp/ingestion/*": ["packages/ingestion/src/*"],
-      "@revogrid-mcp/shared": ["packages/shared/src/index.ts"],
-      "@revogrid-mcp/shared/*": ["packages/shared/src/*"]
+      "@revogrid-mcp/content-model": ["./packages/content-model/src/index.ts"],
+      "@revogrid-mcp/content-model/*": ["./packages/content-model/src/*"],
+      "@revogrid-mcp/ingestion": ["./packages/ingestion/src/index.ts"],
+      "@revogrid-mcp/ingestion/*": ["./packages/ingestion/src/*"],
+      "@revogrid-mcp/shared": ["./packages/shared/src/index.ts"],
+      "@revogrid-mcp/shared/*": ["./packages/shared/src/*"]
     }
   }
 }
