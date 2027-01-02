@@ -1,4 +1,13 @@
-import ts from 'typescript';
+import {
+  isIdentifier,
+  isInterfaceDeclaration,
+  isModuleBlock,
+  isModuleDeclaration,
+  isPropertySignatureDeclaration,
+  isStringLiteral,
+  SyntaxKind,
+} from 'typescript-native/ast';
+import { API } from 'typescript-native/sync';
 import type { PublicExport } from '../sources/packageCatalog.js';
 
 import type {
@@ -19,36 +28,39 @@ export function gridEvents(
       .filter((item) => item.packageName === core.name)
       .map((item) => [item.name, item.signature]),
   );
-  const file = ts.createSourceFile(
-    'components.d.ts',
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-  );
+  using compiler = new API();
+  using lease = compiler.createSourceFile('/components.d.ts', source);
+  const file = lease.sourceFile;
   const chunks: DocumentChunk[] = [];
   const capabilities: CapabilityRecord[] = [];
   const sourcePath = 'revogrid/src/components.d.ts';
   const mapName = 'HTMLRevoGridElementEventMap';
+  // The native AST represents a global augmentation as a module declaration.
+  // Distinguish it from declarations that spell out a module or namespace keyword.
   for (const statement of file.statements) {
     if (
-      !ts.isModuleDeclaration(statement) ||
-      !(statement.flags & ts.NodeFlags.GlobalAugmentation) ||
+      !isModuleDeclaration(statement) ||
+      !isIdentifier(statement.name) ||
+      statement.name.text !== 'global' ||
+      statement.getChildren(file).some(
+        (token) => token.kind === SyntaxKind.ModuleKeyword || token.kind === SyntaxKind.NamespaceKeyword,
+      ) ||
       !statement.body ||
-      !ts.isModuleBlock(statement.body)
+      !isModuleBlock(statement.body)
     )
       continue;
     for (const declaration of statement.body.statements) {
       if (
-        !ts.isInterfaceDeclaration(declaration) ||
+        !isInterfaceDeclaration(declaration) ||
         declaration.name.text !== mapName
       )
         continue;
       const events = new Map<string, string>();
       for (const member of declaration.members) {
         if (
-          ts.isPropertySignature(member) &&
+          isPropertySignatureDeclaration(member) &&
           member.type &&
-          (ts.isStringLiteral(member.name) || ts.isIdentifier(member.name))
+          (isStringLiteral(member.name) || isIdentifier(member.name))
         ) {
           events.set(
             member.name.text,
